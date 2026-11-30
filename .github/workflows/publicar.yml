@@ -1,0 +1,77 @@
+name: Converter e publicar Tucano2-qwen-0.5B (GGUF)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/publicar.yml", "scripts/**"]
+
+permissions:
+  contents: write
+
+env:
+  MODELO: Polygl0t/Tucano2-qwen-0.5B-Instruct
+  REVISAO: 59ea15044b1f6f94f2fce5776ecd63b155f2c4c2
+  SHA_SAFETENSORS: 725a1d74d10eb15ac0d248ee81788601062726db65a6f55f2c938cd89a98b663
+  LLAMA_CPP_COMMIT: 115deee8ecfbbacb1ab8a6137b62aac1f2f0724d
+  TAG: tucano2-qwen-0.5b-instruct-v1
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: llama.cpp no commit fixado
+        run: |
+          git init -q llama.cpp && cd llama.cpp
+          git remote add origin https://github.com/ggml-org/llama.cpp
+          git fetch -q --depth 1 origin "$LLAMA_CPP_COMMIT" && git checkout -q FETCH_HEAD
+          pip install -q -r requirements/requirements-convert_hf_to_gguf.txt tokenizers
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DGGML_NATIVE=OFF > /dev/null
+          cmake --build build --target llama-quantize llama-tokenize -j 4 > /dev/null
+
+      - name: Baixar o modelo oficial (revisão fixa) e conferir o hash
+        run: |
+          mkdir hf
+          for f in config.json generation_config.json tokenizer.json tokenizer_config.json special_tokens_map.json chat_template.jinja LICENSE README.md model.safetensors; do
+            curl -sfL -o "hf/$f" "https://huggingface.co/$MODELO/resolve/$REVISAO/$f"
+          done
+          echo "$SHA_SAFETENSORS  hf/model.safetensors" | sha256sum -c -
+
+      - name: Converter e quantizar
+        run: |
+          mkdir saida
+          cd llama.cpp
+          LLAMA_CPP=$PWD python ../scripts/converter-tucano.py ../hf --outtype f16 --outfile ../saida/tucano2-qwen-0.5b-instruct-f16.gguf
+          for q in Q8_0 Q4_0; do
+            build/bin/llama-quantize ../saida/tucano2-qwen-0.5b-instruct-f16.gguf ../saida/tucano2-qwen-0.5b-instruct-$q.gguf $q > /dev/null 2>&1
+          done
+
+      - name: Conferir o tokenizador
+        run: python3 scripts/conferir-tokenizador.py hf/tokenizer.json saida/tucano2-qwen-0.5b-instruct-Q8_0.gguf llama.cpp/build/bin/llama-tokenize hf/README.md README.md
+
+      - name: Conferir os hashes esperados
+        run: |
+          cd saida
+          sha256sum tucano2-qwen-0.5b-instruct-*.gguf | tee SHA256SUMS
+          sha256sum -c - <<'FIM'
+          526761619f378371a38cf21820809514e74a0258386c2c2b562434a013bf8996  tucano2-qwen-0.5b-instruct-Q4_0.gguf
+          8df117de6966eb21a35268c32a3b2fed3a1ba4cf46baf671596758db1f3ec90c  tucano2-qwen-0.5b-instruct-Q8_0.gguf
+          51e1e94c2a9c6edbe1b0ce96e1e02549aa1c3620ddaae573c8070aaaa0c04ea7  tucano2-qwen-0.5b-instruct-f16.gguf
+          FIM
+
+      - name: Publicar o Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp LICENSE saida/LICENSE
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" --title "Tucano2-qwen-0.5B-Instruct em GGUF (v1)" \
+            --notes "Conversão do modelo oficial $MODELO (revisão $REVISAO, Apache 2.0) com llama.cpp $LLAMA_CPP_COMMIT. Hashes em SHA256SUMS." \
+            saida/tucano2-qwen-0.5b-instruct-Q8_0.gguf saida/tucano2-qwen-0.5b-instruct-Q4_0.gguf saida/SHA256SUMS saida/LICENSE
