@@ -9,7 +9,9 @@ Arquivos GGUF do modelo base usado pelo Áureo-LM, para baixar no celular.
 
 | Arquivo | SHA-256 |
 |---|---|
-| tucano2-qwen-0.5b-instruct-Q8_0.gguf | 8df117de6966eb21a35268c32a3b2fed3a1ba4cf46baf671596758db1f3ec90c |
-| tucano2-qwen-0.5b-instruct-Q4_0.gguf | 526761619f378371a38cf21820809514e74a0258386c2c2b562434a013bf8996 |
+| tucano2-qwen-0.5b-instruct-Q8_0.gguf | 840746f28afa91e6e046b57c5725f9a3816639ee1ae1417d86f5424911a27db8 |
+| tucano2-qwen-0.5b-instruct-Q4_0.gguf | ver `SHA256SUMS` no Release (o Q4_0 muda conforme a compilação do llama.cpp; F16 e Q8_0 são reprodutíveis) |
+
+Conversão com `--model-name Tucano2-qwen-0.5B-Instruct` (sem isso o nome gravado vem do nome da pasta e o hash muda).
 
 Este repositório não contém dados de nenhum acervo; só o modelo público convertido.

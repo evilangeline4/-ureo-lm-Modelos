@@ -48,7 +48,7 @@ jobs:
         run: |
           mkdir saida
           cd llama.cpp
-          LLAMA_CPP=$PWD python ../scripts/converter-tucano.py ../hf --outtype f16 --outfile ../saida/tucano2-qwen-0.5b-instruct-f16.gguf
+          LLAMA_CPP=$PWD python ../scripts/converter-tucano.py ../hf --model-name Tucano2-qwen-0.5B-Instruct --outtype f16 --outfile ../saida/tucano2-qwen-0.5b-instruct-f16.gguf
           for q in Q8_0 Q4_0; do
             build/bin/llama-quantize ../saida/tucano2-qwen-0.5b-instruct-f16.gguf ../saida/tucano2-qwen-0.5b-instruct-$q.gguf $q > /dev/null 2>&1
           done
@@ -56,15 +56,15 @@ jobs:
       - name: Conferir o tokenizador
         run: python3 scripts/conferir-tokenizador.py hf/tokenizer.json saida/tucano2-qwen-0.5b-instruct-Q8_0.gguf llama.cpp/build/bin/llama-tokenize hf/README.md README.md
 
-      - name: Conferir os hashes esperados
+      - name: Conferir os hashes esperados (F16 e Q8_0 são reprodutíveis; Q4_0 depende da compilação)
         run: |
+          python3 scripts/conferir-tokenizador.py hf/tokenizer.json saida/tucano2-qwen-0.5b-instruct-Q4_0.gguf llama.cpp/build/bin/llama-tokenize README.md
           cd saida
-          sha256sum tucano2-qwen-0.5b-instruct-*.gguf | tee SHA256SUMS
           sha256sum -c - <<'FIM'
-          526761619f378371a38cf21820809514e74a0258386c2c2b562434a013bf8996  tucano2-qwen-0.5b-instruct-Q4_0.gguf
-          8df117de6966eb21a35268c32a3b2fed3a1ba4cf46baf671596758db1f3ec90c  tucano2-qwen-0.5b-instruct-Q8_0.gguf
-          51e1e94c2a9c6edbe1b0ce96e1e02549aa1c3620ddaae573c8070aaaa0c04ea7  tucano2-qwen-0.5b-instruct-f16.gguf
+          56f2cba78e75e83ef422efe1ae8bab8d48fd5c03e12346d5f281629391a58e86  tucano2-qwen-0.5b-instruct-f16.gguf
+          840746f28afa91e6e046b57c5725f9a3816639ee1ae1417d86f5424911a27db8  tucano2-qwen-0.5b-instruct-Q8_0.gguf
           FIM
+          sha256sum tucano2-qwen-0.5b-instruct-Q8_0.gguf tucano2-qwen-0.5b-instruct-Q4_0.gguf | tee SHA256SUMS
 
       - name: Publicar o Release
         env:
