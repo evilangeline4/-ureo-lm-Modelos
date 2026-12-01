@@ -1,0 +1,121 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Comando do trabalhador Áureo no Termux. "aureo ajuda" lista tudo.
+set -u
+DIR="$HOME/aureo"
+PY="$DIR/aureo_trabalhador.py"
+LOG="$DIR/aureo.log"
+PIDF="$DIR/aureo.pid"
+CFG="$HOME/.aureo-trabalhador"
+BASE="https://raw.githubusercontent.com/evilangeline4/-ureo-lm-modelos/main/trabalhador"
+
+rodando() { [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; }
+
+valor() { [ -f "$CFG" ] && sed -n "s/^$1=//p" "$CFG" | head -n 1; }
+
+iniciar() {
+  if rodando; then echo "Já está rodando. Veja com: aureo log   (parar: aureo parar)"; return; fi
+  [ -f "$CFG" ] || { echo "Falta configurar: aureo configurar"; return 1; }
+  mkdir -p "$DIR"
+  # Log curto: guarda só as últimas linhas quando passa de ~1 MB.
+  if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt $((1 << 20)) ]; then tail -n 400 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"; fi
+  termux-wake-lock 2>/dev/null
+  nohup python -u "$PY" --sempre "$@" >> "$LOG" 2>&1 < /dev/null &
+  echo $! > "$PIDF"
+  echo "Trabalhador rodando em segundo plano. Acompanhe: aureo log   Parar: aureo parar"
+}
+
+parar() {
+  if rodando; then
+    kill -TERM "$(cat "$PIDF")"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do rodando || break; sleep 1; done
+    rodando && kill -KILL "$(cat "$PIDF")" 2>/dev/null
+    echo "Parado."
+  else
+    echo "Não estava rodando."
+  fi
+  rm -f "$PIDF"
+  termux-wake-unlock 2>/dev/null
+}
+
+configurar() {
+  echo "Endereço do site (o mesmo que abre no navegador, começando com https://):"
+  read -r SITE
+  SITE="${SITE%/}"
+  case "$SITE" in https://*) ;; *) echo "O endereço precisa começar com https://"; return 1 ;; esac
+  SEG=$(valor SEGREDO)
+  if [ -z "$SEG" ]; then SEG=$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-40); fi
+  REPO=$(valor MODELOS); REPO="${REPO:-evilangeline4/-ureo-lm}"
+  umask 077
+  printf 'SITE=%s\nSEGREDO=%s\nMODELOS=%s\n' "$SITE" "$SEG" "$REPO" > "$CFG"
+  chmod 600 "$CFG"
+  echo
+  echo "Senha do trabalhador (copie e cole na Vercel como MODEL_WORKER_SECRET):"
+  echo
+  echo "$SEG"
+  echo
+  echo "Depois de salvar na Vercel e o site publicar de novo, teste com: aureo teste"
+}
+
+novo_segredo() {
+  [ -f "$CFG" ] || { echo "Falta configurar: aureo configurar"; return 1; }
+  SEG=$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-40)
+  sed -i "s#^SEGREDO=.*#SEGREDO=$SEG#" "$CFG"
+  echo "Senha nova (troque também na Vercel, em MODEL_WORKER_SECRET):"; echo; echo "$SEG"; echo
+}
+
+atualizar() {
+  mkdir -p "$DIR"
+  curl -fsSL "$BASE/aureo_trabalhador.py" -o "$PY.novo" || { echo "Não consegui baixar a atualização."; return 1; }
+  curl -fsSL "$BASE/aureo" -o "$DIR/aureo.novo" || { echo "Não consegui baixar a atualização."; return 1; }
+  python -m py_compile "$PY.novo" && bash -n "$DIR/aureo.novo" || { echo "A atualização veio com erro; nada foi trocado."; rm -f "$PY.novo" "$DIR/aureo.novo"; return 1; }
+  estava=0; rodando && { estava=1; parar > /dev/null; }
+  mv "$PY.novo" "$PY"
+  install -m 755 "$DIR/aureo.novo" "$PREFIX/bin/aureo" && rm -f "$DIR/aureo.novo"
+  echo "Atualizado."
+  [ "$estava" = 1 ] && "$PREFIX/bin/aureo" iniciar
+  return 0
+}
+
+modelo() {
+  v="${1:-}"
+  case "$v" in v[0-9]*) ;; *) echo "Use: aureo modelo v2   (a versão publicada)"; return 1 ;; esac
+  repo=$(valor MODELOS); repo="${repo:-evilangeline4/-ureo-lm}"
+  mkdir -p "$HOME/models" && cd "$HOME/models" || return 1
+  echo "Cole a chave de leitura do GitHub (não aparece na tela) e aperte Enter:"
+  read -rs T; echo
+  curl -fsS -H "Authorization: Bearer $T" "https://api.github.com/repos/$repo/releases/tags/tucano2-aureo-$v" > .rel.json || { unset T; rm -f .rel.json; echo "Não achei a versão $v (ou a chave venceu)."; return 1; }
+  grep -o '"url": *"[^"]*/releases/assets/[0-9]*"' .rel.json | cut -d'"' -f4 > .urls
+  rm -f SHA256SUMS
+  while read -r a; do curl -fL -J -O -H "Authorization: Bearer $T" -H "Accept: application/octet-stream" "$a" || echo "Falhou um download."; done < .urls
+  unset T; rm -f .rel.json .urls
+  if sha256sum -c SHA256SUMS; then echo "Modelo $v pronto. O trabalhador usa sempre a versão mais alta da pasta ~/models."; rodando && { parar > /dev/null; iniciar; }; else echo "Arquivo com defeito: baixe de novo."; return 1; fi
+}
+
+case "${1:-ajuda}" in
+  iniciar) shift; iniciar "$@" ;;
+  parar) parar ;;
+  estado) if rodando; then echo "Rodando."; else echo "Parado."; fi; tail -n 3 "$LOG" 2>/dev/null ;;
+  log) tail -n 30 -f "$LOG" ;;
+  um) python -u "$PY" "${@:2}" ;;
+  resumo) python -u "$PY" --resumo ;;
+  teste) python -u "$PY" --resumo > /dev/null && echo "Conexão com o site OK." ;;
+  configurar) configurar ;;
+  novo-segredo) novo_segredo ;;
+  atualizar) atualizar ;;
+  modelo) modelo "${2:-}" ;;
+  *)
+    cat <<'TXT'
+aureo iniciar      liga o trabalhador em segundo plano (pode fechar a tela; deixe na tomada)
+aureo parar        desliga
+aureo estado       diz se está rodando e mostra as últimas linhas
+aureo log          acompanha o trabalho ao vivo (sair: CTRL + C; o trabalhador continua)
+aureo resumo       quanto o modelo concorda com o catálogo, até agora
+aureo um           faz um lote só, na tela
+aureo teste        confere a conexão com o site
+aureo configurar   endereço do site e senha do trabalhador
+aureo novo-segredo troca a senha do trabalhador
+aureo atualizar    baixa a versão nova do trabalhador
+aureo modelo v3    baixa outra versão do modelo (pede a chave do GitHub)
+TXT
+    ;;
+esac

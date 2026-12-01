@@ -14,4 +14,6 @@ Arquivos GGUF do modelo base usado pelo Áureo-LM, para baixar no celular.
 
 Conversão com `--model-name Tucano2-qwen-0.5B-Instruct` (sem isso o nome gravado vem do nome da pasta e o hash muda).
 
-Este repositório não contém dados de nenhum acervo; só o modelo público convertido.
+A pasta `trabalhador/` tem o código que roda o modelo no celular (ver `trabalhador/LEIA.md`).
+
+Este repositório não contém dados de nenhum acervo; só o modelo público convertido e código.
