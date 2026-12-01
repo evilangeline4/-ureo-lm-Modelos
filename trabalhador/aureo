@@ -42,18 +42,24 @@ configurar() {
   read -r SITE
   SITE="${SITE%/}"
   case "$SITE" in https://*) ;; *) echo "O endereço precisa começar com https://"; return 1 ;; esac
-  SEG=$(valor SEGREDO)
-  if [ -z "$SEG" ]; then SEG=$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-40); fi
+  echo "Se você já criou MODEL_WORKER_SECRET na Vercel, cole aqui o mesmo valor (não aparece na tela)."
+  echo "Se ainda não criou, só aperte Enter que eu gero uma senha nova:"
+  read -rs SEG; echo
+  SEG=$(printf '%s' "$SEG" | tr -d '[:space:]')
+  [ -n "$SEG" ] || SEG=$(valor SEGREDO)
+  if [ -z "$SEG" ]; then SEG=$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-40); NOVA=1; else NOVA=0; fi
   REPO=$(valor MODELOS); REPO="${REPO:-evilangeline4/-ureo-lm}"
   umask 077
   printf 'SITE=%s\nSEGREDO=%s\nMODELOS=%s\n' "$SITE" "$SEG" "$REPO" > "$CFG"
   chmod 600 "$CFG"
   echo
-  echo "Senha do trabalhador (copie e cole na Vercel como MODEL_WORKER_SECRET):"
-  echo
-  echo "$SEG"
-  echo
-  echo "Depois de salvar na Vercel e o site publicar de novo, teste com: aureo teste"
+  if [ "$NOVA" = 1 ]; then
+    echo "Senha nova do trabalhador (copie e cole na Vercel como MODEL_WORKER_SECRET):"
+    echo; echo "$SEG"; echo
+    echo "Depois de salvar na Vercel e o site publicar de novo, teste com: aureo teste"
+  else
+    echo "Configurado. Teste com: aureo teste"
+  fi
 }
 
 novo_segredo() {
